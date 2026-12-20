@@ -4,11 +4,15 @@ using UnityEngine;
 
 public class ItemInteraction : MonoBehaviour
 {
-    public Camera playerCamera;     
-    public Transform holdPoint;     
-    public float pickupRange = 3f;  
+    public Camera playerCamera;
+    public Transform holdPoint;
+    public float pickupRange = 3f;
+    public float throwForce = 2f;
 
-    private GameObject heldItem;
+    [Header("Inventory Settings")]
+    public int maxSlots = 5;
+    public List<GameObject> inventory = new List<GameObject>();
+    public int currentSlot = 0;
 
     void Start()
     {
@@ -18,89 +22,118 @@ public class ItemInteraction : MonoBehaviour
 
     void Update()
     {
-        // 0 = Left Mouse Button
+        // 1. Pick up (Left Click)
         if (Input.GetMouseButtonDown(0))
         {
-            if (heldItem == null)
-            {
-                TryPickUp();
-            }
+            TryPickUp();
         }
 
+        // 2. Drop (Q)
         if (Input.GetKeyDown(KeyCode.Q))
         {
-            if (heldItem != null)
-            {
-                DropItem();
-            }
+            DropItem();
         }
+
+        // 3. Scroll or Number Keys
+        HandleSlotSwitching();
     }
 
     void TryPickUp()
     {
-        // Creates an invisible laser beam from the exact center of the screen
+        if (inventory.Count >= maxSlots) return;
+
         Ray ray = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0));
         RaycastHit hit;
 
-        // Shoots the beam forward up to 'pickupRange' meters
         if (Physics.Raycast(ray, out hit, pickupRange))
         {
-            // Checks if the object hit has the "Item" tag
             if (hit.collider.CompareTag("Item"))
             {
-                PickUpItem(hit.collider.gameObject);
+                GameObject target = hit.rigidbody != null ? hit.rigidbody.gameObject : hit.collider.gameObject;
+                PickUpItem(target);
             }
         }
     }
 
     void PickUpItem(GameObject item)
     {
-        heldItem = item;
+        Rigidbody rb = item.GetComponent<Rigidbody>();
+        if (rb != null) rb.isKinematic = true;
 
-        // 1. Turn off gravity and physics so it stays floating in your hand
-        Rigidbody rb = heldItem.GetComponent<Rigidbody>();
-        if (rb != null)
-        {
-            rb.isKinematic = true;
-        }
-
-        // 2. Turn off its collider so it doesn't bump into your player body
-        Collider col = heldItem.GetComponent<Collider>();
-        if (col != null)
+        foreach (Collider col in item.GetComponentsInChildren<Collider>())
         {
             col.enabled = false;
         }
 
-        // 3. Parent the item to your hand and snap it to the exact spot
-        heldItem.transform.SetParent(holdPoint);
-        heldItem.transform.localPosition = Vector3.zero;
-        heldItem.transform.localRotation = Quaternion.identity;
+        item.transform.SetParent(holdPoint);
+        item.transform.localPosition = Vector3.zero;
+        item.transform.localRotation = Quaternion.identity;
+
+        inventory.Add(item);
+        SelectSlot(inventory.Count - 1);
     }
 
     void DropItem()
     {
-        if (heldItem == null)
-        {
-            return;
-        }
+        if (inventory.Count == 0) return;
 
-        // 1. Turn off gravity and physics so it stays floating in your hand
-        Rigidbody rb = heldItem.GetComponent<Rigidbody>();
-        if (rb != null)
-        {
-            rb.isKinematic = false;
-        }
+        GameObject itemToDrop = inventory[currentSlot];
+        inventory.RemoveAt(currentSlot);
 
-        // 2. Turn off its collider so it doesn't bump into your player body
-        Collider col = heldItem.GetComponent<Collider>();
-        if (col != null)
+        itemToDrop.transform.SetParent(null);
+
+        foreach (Collider col in itemToDrop.GetComponentsInChildren<Collider>())
         {
             col.enabled = true;
         }
 
-        // 3. Parent the item to your hand and snap it to the exact spot
-        heldItem.transform.SetParent(null);
+        Rigidbody rb = itemToDrop.GetComponent<Rigidbody>();
+        if (rb != null)
+        {
+            rb.isKinematic = false;
+            rb.AddForce(playerCamera.transform.forward * throwForce, ForceMode.Impulse);
+        }
 
-        heldItem = null;
+        if (inventory.Count > 0)
+        {
+            SelectSlot(Mathf.Clamp(currentSlot, 0, inventory.Count - 1));
+        }
+        else
+        {
+            currentSlot = 0;
+        }
+    }
+
+    void HandleSlotSwitching()
+    {
+        if (inventory.Count <= 1) return;
+
+        for (int i = 0; i < maxSlots; i++)
+        {
+            if (Input.GetKeyDown(KeyCode.Alpha1 + i) && i < inventory.Count)
+            {
+                SelectSlot(i);
+            }
+        }
+
+        float scroll = Input.GetAxis("Mouse ScrollWheel");
+        if (scroll > 0f)
+        {
+            SelectSlot((currentSlot + 1) % inventory.Count);
+        }
+        else if (scroll < 0f)
+        {
+            SelectSlot((currentSlot - 1 + inventory.Count) % inventory.Count);
+        }
+    }
+
+    void SelectSlot(int slotIndex)
+    {
+        currentSlot = slotIndex;
+
+        for (int i = 0; i < inventory.Count; i++)
+        {
+            inventory[i].SetActive(i == currentSlot);
+        }
     }
 }
